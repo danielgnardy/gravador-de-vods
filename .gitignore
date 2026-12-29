@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+
+# dados pessoais e arquivos gerados: nunca publicar
+config.json
+data/
+logs/
+Lives Gravadas/
+*cookies*.txt
+*.ts
+*.mkv
+*.mp4
