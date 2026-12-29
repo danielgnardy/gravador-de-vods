@@ -1,0 +1,4 @@
+yt-dlp>=2024.12.0
+streamlink>=6.8.0
+# Opcional: melhora o acesso a alguns sites via impersonation do yt-dlp
+# curl_cffi>=0.7
