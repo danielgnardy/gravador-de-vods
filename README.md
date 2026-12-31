@@ -49,6 +49,7 @@ As configurações ficam em `config.json`, criado no primeiro uso.
 | `quota.py` | Limite de espaço em disco |
 | `storage.py` | Banco de dados SQLite |
 | `painel.py`, `painel.html` | Servidor e interface do painel |
+| `acesso.py` | Senha e sessões do painel |
 | `media.py` | Miniaturas e fotos dos canais |
 | `search.py` | Busca de canais |
 | `extractors/` | Um módulo por plataforma |
@@ -61,4 +62,8 @@ Python, SQLite, FFmpeg, yt-dlp, Streamlink, HTML, CSS e JavaScript.
 
 Grave apenas lives que você tem autorização para gravar e respeite os termos de cada plataforma. O programa não contorna DRM, conteúdo pago nem lives privadas.
 
-O painel não tem senha e aceita conexões da rede local. Use somente em uma rede de confiança.
+## Acesso pelo celular
+
+No PC, o painel abre direto. Os outros aparelhos da rede só entram com senha, e ficam bloqueados até você criar uma em **Senha do celular**, no painel do PC. O programa guarda apenas o hash da senha, em `data/`, e bloqueia o aparelho por 5 minutos depois de 5 erros.
+
+A conexão usa HTTP, sem criptografia. Use somente em uma rede de confiança.

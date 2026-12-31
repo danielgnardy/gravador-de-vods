@@ -211,7 +211,8 @@
     <div class="quota"><b id="qUsed">—</b> de <span id="qLim">20 GB</span>
       <div class="bar"><div class="fill" id="qFill" style="width:0"></div></div>
       <div id="qSub">—</div></div>
-    <div class="quota pconly" id="lanBox" style="display:none">📱 <b>No celular</b> (mesmo Wi-Fi):<br><span id="lanUrl" style="color:var(--text);user-select:all"></span></div>
+    <div class="quota pconly" id="lanBox" style="display:none">📱 <b>No celular</b> (mesmo Wi-Fi):<br><span id="lanUrl" style="color:var(--text);user-select:all"></span><div id="lanPw"></div></div>
+    <button class="side-btn pconly" onclick="pwDlg.showModal()">🔒 <span>Senha do celular</span></button>
     <button class="side-btn pconly" onclick="post('/api/open-folder')">📁 <span>Abrir pasta</span></button>
     <button class="side-btn" onclick="authDlg.showModal()">🔑 <span>Cookies / login</span></button>
     <button class="side-btn danger" onclick="shutdown()">⏻ <span>Encerrar</span></button>
@@ -270,6 +271,15 @@
     <div class="hint">Use quando aparecer “Precisa de login” (por exemplo, em lives só para membros).</div>
   </div>
   <div class="foot"><button class="btn" onclick="authDlg.close()">Cancelar</button><button class="btn-orange" onclick="saveAuth()">Salvar</button></div>
+</dialog>
+<dialog id="pwDlg">
+  <h3>🔒 Senha do celular</h3>
+  <div class="body">
+    <div><label>Nova senha (mínimo de 8 caracteres)</label><input id="pw1" type="password" autocomplete="new-password" maxlength="128"></div>
+    <div><label>Repita a senha</label><input id="pw2" type="password" autocomplete="new-password" maxlength="128"></div>
+    <div class="hint">Os outros aparelhos da rede só entram com esta senha. Trocar a senha desconecta todos eles.</div>
+  </div>
+  <div class="foot"><button class="btn" onclick="pwDlg.close()">Cancelar</button><button class="btn-orange" onclick="savePw()">Salvar</button></div>
 </dialog>
 <div class="toast" id="toast"></div>
 
@@ -454,14 +464,15 @@ function ritem(r){
     <div class="ract">${canPlay?`<button class="bplay ${live?"live":""}" onclick="playRec(${r.id})">${live?"Assistir ao vivo":"Assistir"}</button>`:""}
       <button class="bsq pconly" title="Mostrar na pasta" onclick="openRec(${r.id})"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button></div></div>`}
 async function refresh(){
-  try{S=await (await fetch("/api/state")).json()}catch{$("qSub").textContent="Programa encerrado";return}
+  try{const r=await fetch("/api/state");if(r.status===401){location.reload();return}S=await r.json()}catch{$("qSub").textContent="Programa encerrado";return}
   if(!platformsLoaded){
     const ORDER=["twitch","kick","youtube"];
     S.platforms.sort((a,b)=>((ORDER.indexOf(a)+1)||99)-((ORDER.indexOf(b)+1)||99));
     const cap=p=>p[0].toUpperCase()+p.slice(1),opts=S.platforms.map(p=>`<option value="${p}">${cap(p)}</option>`).join("");
     $("fPlat").innerHTML='<option value="">Todas</option>'+opts;$("aPlat").innerHTML=opts;platformsLoaded=true}
   document.body.classList.toggle("remote",!S.is_local);
-  if(S.is_local&&S.lan_url){$("lanBox").style.display="";$("lanUrl").textContent=S.lan_url}
+  if(S.is_local&&S.lan_url){$("lanBox").style.display="";$("lanUrl").textContent=S.lan_url;
+    $("lanPw").textContent=S.has_password?"":"Crie a senha do celular para liberar o acesso."}
   const q=S.quota,pct=q.limit?Math.min(100,q.used/q.limit*100):0;
   $("qFill").style.width=pct+"%";$("qUsed").textContent=gb(q.used);$("qLim").textContent=gb(q.limit).replace(".00","");
   $("qSub").textContent=`${pct.toFixed(0)}% · ${q.action==="apagar_antigas"?"apaga as antigas ao encher":"para ao encher"}`;
@@ -478,6 +489,10 @@ async function playRec(id){
   try{await post(`/api/recordings/${id}/play`);toast("Abrindo no player…")}catch{}}
 async function saveAuth(){await post("/api/auth",{platform:$("aPlat").value,cookies:$("aCookies").value,headers:$("aHeaders").value});
   authDlg.close();toast("Login salvo — rechecando");refresh()}
+async function savePw(){const a=$("pw1").value;
+  if(a!==$("pw2").value){toast("As senhas não são iguais");return}
+  try{await post("/api/password",{password:a})}catch{return}
+  $("pw1").value=$("pw2").value="";pwDlg.close();toast("Senha salva");refresh()}
 async function shutdown(){if(confirm("Encerrar o Gravador de VODs? Gravações em andamento serão finalizadas e salvas.")){
   await post("/api/shutdown");
   window.open("","_self");window.close();   // fecha a aba (funciona quando ela foi aberta pelo programa)

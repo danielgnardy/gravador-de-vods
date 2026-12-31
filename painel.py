@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from acesso import COOKIE, LOGIN_HTML, SESSION_S, Access
 from extractors import PLATFORMS
 from media import Media
 from search import enrich as enrich_profile
@@ -49,6 +50,7 @@ def open_in_explorer(path: Path, select: bool = False) -> None:
 
 def make_handler(settings, db, recorder, watcher):
     media = Media(settings, recorder.ffmpeg, db.get_auth)
+    access = Access(settings.path("db_path").with_name("acesso.json"))
 
     def deco_recs(recs):
         now = time.time()
@@ -70,12 +72,14 @@ def make_handler(settings, db, recorder, watcher):
         def log_message(self, *a):  # silencia log de acesso
             pass
 
-        def _send(self, code=200, data=None, ctype="application/json; charset=utf-8", raw=None):
+        def _send(self, code=200, data=None, ctype="application/json; charset=utf-8", raw=None, cookie=None):
             body = raw if raw is not None else json.dumps(data, ensure_ascii=False, default=str).encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
             self.end_headers()
             self.wfile.write(body)
 
@@ -98,6 +102,10 @@ def make_handler(settings, db, recorder, watcher):
                 return ip.is_loopback or ip.is_private or ip.is_link_local
             except ValueError:
                 return False
+
+        def _authorized(self) -> bool:
+            # o próprio PC entra direto; os outros aparelhos precisam da senha
+            return self._is_local() or access.valid(self.headers.get("Cookie"))
 
         def _send_file(self, path: Path):
             size = path.stat().st_size
@@ -137,6 +145,10 @@ def make_handler(settings, db, recorder, watcher):
         def do_GET(self):
             if not self._allowed_client():
                 return self._send(403, {"error": "acesso só pela rede local"})
+            if not self._authorized():
+                if self.path in ("/", "/index.html"):
+                    return self._send(raw=LOGIN_HTML.encode(), ctype="text/html; charset=utf-8")
+                return self._send(401, {"error": "Entre com a senha do painel."})
             if self.path in ("/", "/index.html"):
                 return self._send(raw=HTML_FILE.read_bytes(), ctype="text/html; charset=utf-8")
             u = urlparse(self.path)
@@ -193,6 +205,7 @@ def make_handler(settings, db, recorder, watcher):
                     "platforms": PLATFORMS,
                     "lan_url": f"http://{lan_ip()}:{PORT}" if lan_ip() else None,
                     "is_local": self._is_local(),
+                    "has_password": access.has_password(),
                     "auth": {p: bool(db.get_auth(p)) for p in PLATFORMS},
                 })
             if self.path == "/api/log":
@@ -205,9 +218,28 @@ def make_handler(settings, db, recorder, watcher):
         def do_POST(self):
             if not self._allowed_client() or not self._same_origin():
                 return self._send(403, {"error": "origem bloqueada"})
+            if self.path != "/api/login" and not self._authorized():
+                return self._send(401, {"error": "Entre com a senha do painel."})
             try:
+                if int(self.headers.get("Content-Length") or 0) > 1024 * 1024:
+                    self.close_connection = True
+                    return self._send(413, {"error": "Requisição grande demais."})
                 b = self._body()
                 p = self.path
+                if p == "/api/login":
+                    token, why = access.login(self.client_address[0], str(b.get("password") or ""))
+                    if not token:
+                        return self._send(403, {"error": why})
+                    return self._send(data={"ok": True}, cookie=f"{COOKIE}={token}; Path=/; Max-Age={SESSION_S}; "
+                                                                "HttpOnly; SameSite=Lax")
+                if p == "/api/password":
+                    if not self._is_local():
+                        return self._send(403, {"error": "A senha só pode ser trocada no PC."})
+                    try:
+                        access.set_password(str(b.get("password") or ""))
+                    except ValueError as e:
+                        return self._send(400, {"error": str(e)})
+                    return self._send(data={"ok": True})
                 if p == "/api/targets":
                     plat = (b.get("platform") or "").lower()
                     handle = (b.get("handle") or "").strip()
